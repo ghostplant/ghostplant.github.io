@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>战术火力冲锋 - 网页版</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      background: #1a1815;
+      color: #fff;
+      font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      width: 100vw;
+    }
+    #game-container {
+      position: relative;
+      width: 100%;
+      max-width: 540px;
+      height: 100vh;
+      box-shadow: 0 0 40px rgba(0,0,0,0.8);
+      overflow: hidden;
+      background: #cbbba0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    canvas:active {
+      cursor: grabbing;
+    }
+    .hud {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .hud-pill {
+      background: rgba(18, 24, 34, 0.82);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-weight: 800;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+      backdrop-filter: blur(4px);
+    }
+    .hud-pill span.val {
+      color: #ffdd44;
+      font-size: 17px;
+    }
+    .hud-pill span.blue {
+      color: #4dc3ff;
+      font-size: 17px;
+    }
+    .controls-tip {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.65);
+      padding: 6px 16px;
+      border-radius: 20px;
+      font-size: 13px;
+      color: #eee;
+      pointer-events: none;
+      white-space: nowrap;
+      border: 1px solid rgba(255,255,255,0.2);
+      z-index: 10;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(12, 15, 22, 0.78);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 20;
+      backdrop-filter: blur(5px);
+      padding: 24px;
+      text-align: center;
+    }
+    .overlay.hidden {
+      display: none;
+    }
+    .overlay h1 {
+      font-size: 32px;
+      font-weight: 900;
+      margin-bottom: 10px;
+      text-shadow: 0 3px 10px rgba(0,0,0,0.6);
+      background: linear-gradient(180deg, #fff 0%, #ffd24c 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .overlay p {
+      font-size: 15px;
+      color: #d5dce6;
+      max-width: 360px;
+      line-height: 1.6;
+      margin-bottom: 22px;
+    }
+    .btn {
+      pointer-events: auto;
+      background: linear-gradient(180deg, #36b3ff 0%, #0077e6 100%);
+      color: #fff;
+      border: 2px solid #99dcff;
+      padding: 12px 34px;
+      font-size: 18px;
+      font-weight: 800;
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(0, 132, 255, 0.5);
+      transition: transform 0.12s ease, filter 0.12s ease;
+    }
+    .btn:hover {
+      transform: scale(1.05);
+      filter: brightness(1.1);
+    }
+    .btn:active {
+      transform: scale(0.97);
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <div class="hud">
+      <div class="hud-pill">🚩 关卡: <span class="val" id="ui-level">1</span></div>
+      <div class="hud-pill">🔵 火力: <span class="blue" id="ui-firepower">1</span></div>
+      <div class="hud-pill">💀 歼敌: <span class="val" id="ui-kills">0</span></div>
+      <div class="hud-pill">👹 剩余: <span class="val" id="ui-enemies">0</span></div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div class="controls-tip">🖱️ 左右拖动鼠标 / 触摸滑动 / ⬅️➡️方向键 控制小队走位</div>
+
+    <div class="overlay" id="overlay">
+      <h1 id="overlay-title">战术火力冲锋</h1>
+      <p id="overlay-desc">
+        初始只有 <b>1</b> 名蓝军战士！<br/>
+        👈 走左侧吃连续的 <b>+1 蓝色增援牌</b> 积累基础火力<br/>
+        👉 射击打破右侧黑色装甲铁闸门，吃掉 <b>+99 黄金增援牌</b> 瞬间火力暴涨，横扫中间的红色尸潮与巨型 Boss！
+      </p>
+      <button class="btn" id="startBtn">开始冲锋</button>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const uiLevel = document.getElementById('ui-level');
+    const uiFirepower = document.getElementById('ui-firepower');
+    const uiKills = document.getElementById('ui-kills');
+    const uiEnemies = document.getElementById('ui-enemies');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlayDesc = document.getElementById('overlay-desc');
+    const startBtn = document.getElementById('startBtn');
+
+    let W = 540;
+    let H = 860;
+    function resize() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      W = rect.width;
+      H = rect.height;
+      canvas.width = W * window.devicePixelRatio;
+      canvas.height = H * window.devicePixelRatio;
+      ctx.setTransform(window.devicePixelRatio, 0, 0, window.devicePixelRatio, 0, 0);
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 伪3D桥梁透视参数 (上窄下宽，还原原图视角)
+    function getRoadBounds(y) {
+      const t = Math.max(0, Math.min(1.2, y / H));
+      // 顶部远处窄，底部近处宽
+      const halfW = W * (0.20 + 0.25 * t);
+      const center = W * 0.5;
+      return {
+        left: center - halfW,
+        right: center + halfW,
+        width: halfW * 2,
+        scale: 0.48 + 0.58 * t
+      };
+    }
+
+    // 把车道归一化坐标 laneX (-1 到 +1) 转为屏幕 X
+    function laneToScreenX(laneX, y) {
+      const b = getRoadBounds(y);
+      return W * 0.5 + laneX * (b.width * 0.5);
+    }
+
+    // 游戏状态
+    let state = 'menu'; // 'playing', 'win', 'lose'
+    let level = 1;
+    let firepower = 1;
+    let kills = 0;
+    let playerLaneX = -0.68; // 初始偏左，方便直接吃+1，也可随时拉回中间射击
+    let targetLaneX = -0.68;
+    let playerY = H * 0.84;
+
+    let bullets = [];
+    let blueGates = [];
+    let yellowGates = [];
+    let armorDoors = [];
+    let redEnemies = [];
+    let boss = null;
+    let floatingTexts = [];
+    let particles = [];
+    let ruins = [];
+    let roadOffset = 0;
+    let shootTimer = 0;
+    let gameTime = 0;
+
+    // 初始化两侧废墟装饰
+    function initRuins() {
+      ruins = [];
+      for (let i = 0; i < 14; i++) {
+        ruins.push({
+          side: i % 2 === 0 ? -1 : 1,
+          y: (i / 14) * H,
+          w: 45 + (i * 17) % 35,
+          h: 55 + (i * 23) % 50,
+          tower: i % 5 === 0
+        });
+      }
+    }
+
+    function initGame() {
+      firepower = 1;
+      kills = 0;
+      playerLaneX = -0.65;
+      targetLaneX = -0.65;
+      playerY = H * 0.84;
+      bullets = [];
+      blueGates = [];
+      yellowGates = [];
+      armorDoors = [];
+      redEnemies = [];
+      floatingTexts = [];
+      particles = [];
+      roadOffset = 0;
+      shootTimer = 0;
+      gameTime = 0;
+      initRuins();
+
+      // 关卡难度系数（每过一关，敌人波数、单兵血量、移动速度、铁门硬度与Boss血量全面提升！）
+      const diffMult = Math.pow(1.42, level - 1);
+      const speedLevelBonus = 1 + (level - 1) * 0.10;
+
+      // 随关卡提升两侧增援牌的单次奖励值，匹配高关卡的密集尸潮！
+      const blueVal = level; // 第1关+1，第2关+2，第3关+3...
+      const yellowVal = Math.round(99 * Math.pow(1.45, level - 1)); // 第1关+99，第2关+144，第3关+208...
+
+      // 1. 生成左侧长串超密集的蓝色增援牌（全程不断档，间距缩小）
+      const totalRows = 95 + (level - 1) * 15;
+      for (let i = 0; i < totalRows; i++) {
+        const y = H * 0.74 - i * 32;
+        blueGates.push({
+          laneX: -0.74,
+          y: y,
+          val: blueVal,
+          collected: false
+        });
+      }
+
+      // 2. 生成右侧超高密度黄色高倍增援牌（像原图一样密密麻麻叠在一起，且全程不断档！）
+      const totalYellows = 85 + (level - 1) * 15;
+      for (let i = 0; i < totalYellows; i++) {
+        const y = H * 0.32 - i * 32;
+        yellowGates.push({
+          laneX: 0.72,
+          y: y,
+          val: yellowVal,
+          collected: false
+        });
+      }
+
+      // 3. 生成黑色条纹装甲铁闸门（首扇门与左侧+N成长匹配，保证每关都能及时破门吃高倍黄牌）
+      const firstDoorMult = 1 + (level - 1) * 0.65;
+      const doorConfigs = [
+        { laneX: 0.62, widthLane: 0.56, y: H * 0.36, hp: Math.round(160 * firstDoorMult), side: 'right' },
+        { laneX: -0.58, widthLane: 0.48, y: H * 0.22, hp: Math.round(65 * firstDoorMult), side: 'left' },
+        { laneX: 0.62, widthLane: 0.56, y: -H * 0.15, hp: Math.round(950 * diffMult), side: 'right' },
+        { laneX: 0.62, widthLane: 0.56, y: -H * 0.75, hp: Math.round(2800 * diffMult), side: 'right' }
+      ];
+      if (level >= 2) {
+        doorConfigs.push({
+          laneX: -0.58,
+          widthLane: 0.48,
+          y: -H * 0.45,
+          hp: Math.round(1100 * diffMult),
+          side: 'left'
+        });
+        doorConfigs.push({
+          laneX: 0.62,
+          widthLane: 0.56,
+          y: -H * 1.35,
+          hp: Math.round(5600 * diffMult),
+          side: 'right'
+        });
+      }
+      for (const dc of doorConfigs) {
+        armorDoors.push({
+          laneX: dc.laneX,
+          widthLane: dc.widthLane,
+          y: dc.y,
+          hp: dc.hp,
+          maxHp: dc.hp,
+          openProgress: 0,
+          side: dc.side
+        });
+      }
+
+      // 4. 渐进式红军尸潮：开局前排留出与当前关卡+N匹配的发育窗口，中后期随关卡大幅加密、加血！
+      let currentY = H * 0.40;
+      const enemyRows = 165 + (level - 1) * 28;
+      const extraCols = Math.min(6, level - 1);
+      for (let row = 0; row < enemyRows; row++) {
+        let colsInRow, rowGap, hp, spread;
+        if (row < 12) {
+          // 阶段1（开局发育期）：前排侦察兵血量与左侧单次+N相等（1发齐射秒1个），保证高关卡开局不暴毙
+          colsInRow = row < 6 ? 1 : 2;
+          rowGap = 26;
+          hp = blueVal;
+          spread = 0.08;
+        } else if (row < 28) {
+          // 阶段2（漏斗升温期）：温和过渡，引导玩家积累火力打破第一扇铁门
+          colsInRow = 3 + Math.floor((row - 12) / 4) + Math.min(2, level - 1);
+          rowGap = Math.max(15, 18 - (level - 1) * 0.6);
+          hp = Math.round((row < 20 ? 1.2 : 2.0) * blueVal);
+          spread = 0.10 + ((row - 12) / 16) * 0.22;
+        } else if (row < 65) {
+          // 阶段3（主力红毯期）：吃完第一波高倍黄牌后迎来满铺尸潮
+          colsInRow = 12 + extraCols;
+          rowGap = Math.max(9.2, 12 - (level - 1) * 0.5);
+          hp = Math.round((4 + (row - 28) * 0.16) * diffMult);
+          spread = 0.37;
+        } else if (row < 115) {
+          // 阶段4（密集狂潮期）
+          colsInRow = 16 + extraCols;
+          rowGap = Math.max(8.2, 10.5 - (level - 1) * 0.45);
+          hp = Math.round((12 + (row - 65) * 0.28) * diffMult);
+          spread = 0.40;
+        } else {
+          // 阶段5（终极决战人海）
+          colsInRow = 18 + extraCols;
+          rowGap = Math.max(7.4, 9.5 - (level - 1) * 0.4);
+          hp = Math.round((28 + (row - 115) * 0.35) * diffMult);
+          spread = 0.42;
+        }
+
+        currentY -= rowGap;
+        for (let c = 0; c < colsInRow; c++) {
+          const colNorm = colsInRow === 1 ? 0 : (c / (colsInRow - 1)) * 2 - 1;
+          const laneX = colNorm * spread + (Math.random() - 0.5) * 0.03;
+          redEnemies.push({
+            laneX: Math.max(-0.42, Math.min(0.42, laneX)),
+            y: currentY + (Math.random() - 0.5) * 4,
+            hp,
+            maxHp: hp,
+            phase: Math.random() * Math.PI * 2,
+            speedMul: (0.96 + Math.random() * 0.08) * speedLevelBonus
+          });
+        }
+      }
+
+      // 5. 生成中间巨型黄发壮汉终极 Boss（随关卡血量暴涨）
+      const bossHp = Math.round(18000 * diffMult);
+      boss = {
+        laneX: 0,
+        y: -H * (0.75 + (level - 1) * 0.15),
+        hp: bossHp,
+        maxHp: bossHp,
+        alive: true,
+        hitFlash: 0
+      };
+
+      updateHUD();
+    }
+
+    function updateHUD() {
+      uiLevel.textContent = level;
+      uiFirepower.textContent = firepower;
+      uiKills.textContent = kills;
+      const bossCount = (boss && boss.alive) ? 1 : 0;
+      uiEnemies.textContent = redEnemies.length + bossCount;
+    }
+
+    // 输入控制
+    let isPointerDown = false;
+    function updateTargetFromClientX(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const b = getRoadBounds(playerY);
+      const norm = (x - W * 0.5) / (b.width * 0.5);
+      targetLaneX = Math.max(-0.82, Math.min(0.82, norm));
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      isPointerDown = true;
+      updateTargetFromClientX(e.clientX);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (isPointerDown && state === 'playing') {
+        updateTargetFromClientX(e.clientX);
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      isPointerDown = false;
+    });
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => { keys[e.key] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+    startBtn.addEventListener('click', () => {
+      if (state === 'win') {
+        level++;
+      }
+      overlay.classList.add('hidden');
+      initGame();
+      state = 'playing';
+    });
+
+    function addFloatingText(x, y, text, color = '#4dc3ff', size = 20) {
+      floatingTexts.push({ x, y, text, color, size, life: 1.0 });
+    }
+
+    function spawnParticles(x, y, color, count = 5) {
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd = 40 + Math.random() * 110;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          color,
+          life: 0.35 + Math.random() * 0.25
+        });
+      }
+    }
+
+    // 发射子弹：保持高密度齐射数量（72发）与完整火力，但收敛横向散度，形成集中强力弹幕柱！
+    function fireVolley() {
+      const pos = {
+        x: laneToScreenX(playerLaneX, playerY - 18),
+        y: playerY - 18
+      };
+
+      // 保持最高 72 发同屏齐射数量不削减，总伤害严格等于当前火力
+      const maxVisualBullets = 72;
+      const bulletCount = Math.min(firepower, maxVisualBullets);
+      const dmgPerBullet = firepower / bulletCount;
+
+      // 收敛横向散度与扇形外扩角，让金色弹幕紧凑集中在小队正前方（贴合原图密集平行弹雨效果）
+      const logBonus = firepower > 42 ? Math.log10(firepower / 42) * 22 : 0;
+      const totalSpreadWidth = Math.min(128, 6 + bulletCount * 1.45 + logBonus);
+      const fanSpeed = Math.min(22, 8 + logBonus * 0.3);
+      const hitRadius = Math.min(22, 15 + Math.log10(Math.max(1, dmgPerBullet)) * 3.5);
+
+      for (let i = 0; i < bulletCount; i++) {
+        const frac = bulletCount === 1 ? 0 : (i / (bulletCount - 1)) - 0.5;
+        const offsetX = frac * totalSpreadWidth + (Math.random() - 0.5) * 3;
+        // 前后分层错落排布，让72发子弹在收敛宽度内依然层次分明、火力感拉满
+        const layerOffset = (i % 3) * 7;
+        const offsetY = Math.abs(frac) * 12 + layerOffset + (Math.random() - 0.5) * 4;
+        bullets.push({
+          x: pos.x + offsetX,
+          y: pos.y + offsetY,
+          vx: frac * fanSpeed,
+          vy: -700,
+          dmg: dmgPerBullet,
+          r: hitRadius
+        });
+      }
+    }
+
+    function update(dt) {
+      if (state !== 'playing') return;
+      gameTime += dt;
+      playerY = H * 0.84;
+
+      // 键盘控制
+      if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+        targetLaneX = Math.max(-0.82, targetLaneX - 1.35 * dt);
+      }
+      if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+        targetLaneX = Math.min(0.82, targetLaneX + 1.35 * dt);
+      }
+
+      // 平滑移动蓝军小队
+      playerLaneX += (targetLaneX - playerLaneX) * Math.min(1, dt * 12);
+
+      // 场景推进速度
+      const scrollSpeed = 52;
+      roadOffset = (roadOffset + scrollSpeed * dt) % 80;
+
+      // 废墟背景滚动
+      for (const r of ruins) {
+        r.y += scrollSpeed * dt;
+        if (r.y > H + 100) r.y -= H + 180;
+      }
+
+      // 自动持续射击（每0.16秒一轮齐射）
+      shootTimer -= dt;
+      if (shootTimer <= 0) {
+        shootTimer = 0.16;
+        fireVolley();
+      }
+
+      const playerScreenX = laneToScreenX(playerLaneX, playerY);
+      const squadRadius = Math.min(58, 14 + Math.sqrt(firepower) * 3.2);
+
+      // 更新装甲铁门
+      for (const door of armorDoors) {
+        door.y += scrollSpeed * 0.68 * dt;
+        if (door.hp <= 0 && door.openProgress < 1) {
+          door.openProgress = Math.min(1, door.openProgress + dt * 3.5);
+        }
+        // 如果铁门没破且撞到玩家小队，阻挡或扣减火力
+        if (door.hp > 0 && Math.abs(door.y - playerY) < 22) {
+          const doorX = laneToScreenX(door.laneX, door.y);
+          const b = getRoadBounds(door.y);
+          const halfW = (door.widthLane * b.width) * 0.5;
+          if (Math.abs(playerScreenX - doorX) < halfW + squadRadius * 0.5) {
+            // 把玩家往中间推开，避免直接穿模未破的铁门
+            if (door.side === 'right') {
+              targetLaneX = Math.min(targetLaneX, door.laneX - door.widthLane * 0.5 - 0.12);
+              playerLaneX = targetLaneX;
+            } else {
+              targetLaneX = Math.max(targetLaneX, door.laneX + door.widthLane * 0.5 + 0.12);
+              playerLaneX = targetLaneX;
+            }
+          }
+        }
+      }
+
+      // 更新蓝色 +1 门槛
+      for (const g of blueGates) {
+        if (g.collected) continue;
+        g.y += scrollSpeed * 0.85 * dt;
+        const gx = laneToScreenX(g.laneX, g.y);
+        if (Math.abs(g.y - playerY) < 26 && Math.abs(playerScreenX - gx) < 42 + squadRadius * 0.65) {
+          g.collected = true;
+          firepower += g.val;
+          addFloatingText(gx, g.y - 15, `+${g.val} 火力`, '#4dc3ff', 22);
+          spawnParticles(gx, g.y, '#38b6ff', 8);
+          updateHUD();
+        }
+      }
+
+      // 更新黄色 +99 门槛（必须铁闸门打开或绕过铁闸门才能吃到）
+      for (const g of yellowGates) {
+        if (g.collected) continue;
+        g.y += scrollSpeed * 0.68 * dt;
+        const gx = laneToScreenX(g.laneX, g.y);
+        if (Math.abs(g.y - playerY) < 28 && Math.abs(playerScreenX - gx) < 46 + squadRadius * 0.65) {
+          g.collected = true;
+          firepower += g.val;
+          addFloatingText(gx, g.y - 20, `+${g.val} 超级火力!`, '#ffea38', 26);
+          spawnParticles(gx, g.y, '#ffdd00', 14);
+          updateHUD();
+        }
+      }
+
+      // 更新子弹与碰撞
+      for (let i = bullets.length - 1; i >= 0; i--) {
+        const b = bullets[i];
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        if (b.y < -20) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        let hit = false;
+
+        // 1) 优先检测装甲铁门受击
+        for (const door of armorDoors) {
+          if (door.hp <= 0) continue;
+          if (Math.abs(b.y - door.y) < 18) {
+            const roadB = getRoadBounds(door.y);
+            const doorX = laneToScreenX(door.laneX, door.y);
+            const halfW = (door.widthLane * roadB.width) * 0.5;
+            if (Math.abs(b.x - doorX) < halfW) {
+              door.hp = Math.max(0, door.hp - b.dmg);
+              spawnParticles(b.x, b.y, '#ffcc33', 2);
+              if (door.hp === 0) {
+                addFloatingText(doorX, door.y - 20, '装甲门击破!', '#ffae00', 24);
+                spawnParticles(doorX, door.y, '#ff9900', 20);
+              }
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (hit) {
+          bullets.splice(i, 1);
+          continue;
+        }
+
+        // 2) 检测红色敌人受击（支持伤害溢出穿透 + 高火力大口径判定：高火力一轮齐射横扫一大片红人！）
+        const hitR = b.r || 15;
+        for (let j = redEnemies.length - 1; j >= 0; j--) {
+          const e = redEnemies[j];
+          if (Math.abs(b.y - e.y) > 17) continue;
+          const ex = laneToScreenX(e.laneX, e.y);
+          if (Math.abs(b.x - ex) < hitR) {
+            if (b.dmg >= e.hp) {
+              b.dmg -= e.hp;
+              redEnemies.splice(j, 1);
+              kills++;
+              spawnParticles(ex, e.y, '#ff3333', 3);
+              if (b.dmg <= 0.05) {
+                hit = true;
+                break;
+              }
+            } else {
+              e.hp -= b.dmg;
+              spawnParticles(ex, e.y, '#ff7744', 2);
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (hit) {
+          bullets.splice(i, 1);
+          updateHUD();
+          continue;
+        }
+
+        // 3) 检测巨型 Boss 受击
+        if (boss && boss.alive && Math.abs(b.y - boss.y) < 42) {
+          const bx = laneToScreenX(boss.laneX, boss.y);
+          if (Math.abs(b.x - bx) < 46) {
+            boss.hp = Math.max(0, boss.hp - b.dmg);
+            boss.hitFlash = 0.08;
+            spawnParticles(b.x, b.y, '#ff4422', 3);
+            bullets.splice(i, 1);
+            if (boss.hp <= 0) {
+              boss.alive = false;
+              kills += 50;
+              addFloatingText(bx, boss.y, 'BOSS 击毙!', '#ffea00', 30);
+              spawnParticles(bx, boss.y, '#ff3300', 40);
+            }
+            updateHUD();
+            continue;
+          }
+        }
+      }
+
+      // 更新红色敌军前进（移速随游戏进程逐渐加快，且限制在中央红毯区，不偷袭左侧发育通道）
+      const speedRamp = Math.min(1.35, 0.55 + gameTime * 0.018);
+      for (let i = redEnemies.length - 1; i >= 0; i--) {
+        const e = redEnemies[i];
+        e.y += scrollSpeed * speedRamp * e.speedMul * dt;
+
+        // 前排敌人在中央车道内向玩家方向微调施压，但绝不越界到左侧 +1 增援区（避免开局吃+1时被侧面咬死）
+        if (e.y > H * 0.45) {
+          const targetPullX = Math.max(-0.32, Math.min(0.32, playerLaneX * 0.5));
+          const pull = (targetPullX - e.laneX) * 0.45 * dt;
+          e.laneX = Math.max(-0.36, Math.min(0.36, e.laneX + pull));
+        }
+
+        const ex = laneToScreenX(e.laneX, e.y);
+
+        // 与蓝军小队发生肉搏碰撞：按敌人剩余生命值抵消蓝军火力
+        if (Math.abs(e.y - playerY) < 22 && Math.abs(ex - playerScreenX) < squadRadius + 10) {
+          const cost = Math.max(1, Math.ceil(e.hp * 0.35));
+          redEnemies.splice(i, 1);
+          firepower -= cost;
+          spawnParticles(ex, e.y, '#ff2222', 5);
+          spawnParticles(playerScreenX, playerY, '#2299ff', 4);
+          updateHUD();
+          if (firepower <= 0) {
+            firepower = 0;
+            updateHUD();
+            triggerGameOver(false, '蓝军小队被红色尸潮吞没！记得一边清中路，一边打碎右侧铁门吃 +99 提升火力！');
+            return;
+          }
+          continue;
+        }
+
+        // 敌人突破防线到底部：按比例扣除火力
+        if (e.y > H + 26) {
+          const leakCost = Math.max(1, Math.ceil(e.hp * 0.25));
+          redEnemies.splice(i, 1);
+          firepower -= leakCost;
+          updateHUD();
+          if (firepower <= 0) {
+            firepower = 0;
+            updateHUD();
+            triggerGameOver(false, '太多红色敌军突破了你的防线！吃够增援后记得拉回中间扫射！');
+            return;
+          }
+        }
+      }
+
+      // 更新巨型 Boss
+      if (boss && boss.alive) {
+        boss.y += scrollSpeed * 0.46 * dt;
+        if (boss.hitFlash > 0) boss.hitFlash -= dt;
+        const bx = laneToScreenX(boss.laneX, boss.y);
+
+        // Boss 撞击玩家小队
+        if (Math.abs(boss.y - playerY) < 42 && Math.abs(bx - playerScreenX) < squadRadius + 38) {
+          if (firepower > boss.hp) {
+            firepower -= Math.ceil(boss.hp);
+            boss.hp = 0;
+            boss.alive = false;
+            spawnParticles(bx, boss.y, '#ff3300', 45);
+            updateHUD();
+          } else {
+            firepower = 0;
+            updateHUD();
+            triggerGameOver(false, '巨型狂暴 Boss 碾碎了你的小队！快去吃右侧 +99 黄金增援牌再来挑战！');
+            return;
+          }
+        }
+
+        if (boss.y > H + 50) {
+          triggerGameOver(false, '巨型 Boss 突破了防线！');
+          return;
+        }
+      }
+
+      // 粒子与飘字更新
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt;
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      for (let i = floatingTexts.length - 1; i >= 0; i--) {
+        const ft = floatingTexts[i];
+        ft.y -= 45 * dt;
+        ft.life -= dt * 1.1;
+        if (ft.life <= 0) floatingTexts.splice(i, 1);
+      }
+
+      // 胜利判定
+      if (redEnemies.length === 0 && (!boss || !boss.alive)) {
+        triggerGameOver(
+          true,
+          `🎉 恭喜通关 <b>第 ${level} 关</b>！你最终集结了 <b>${firepower}</b> 名精锐蓝军！<br/>下一关（第 ${level + 1} 关）敌军数量、移动速度、单兵血量与铁门耐久将大幅提升，准备好迎接更猛烈的尸潮了吗？`
+        );
+      }
+    }
+
+    function triggerGameOver(win, message) {
+      state = win ? 'win' : 'lose';
+      overlayTitle.textContent = win ? `🏆 第 ${level} 关大捷！` : `💥 第 ${level} 关失守`;
+      overlayDesc.innerHTML = message;
+      startBtn.textContent = win ? `挑战第 ${level + 1} 关 🔥` : `重新挑战第 ${level} 关`;
+      overlay.classList.remove('hidden');
+    }
+
+    // 绘制废墟沙漠背景与透视公路桥
+    function drawEnvironment() {
+      // 沙漠废墟底色
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, '#dfd5c6');
+      bgGrad.addColorStop(0.5, '#cbbba4');
+      bgGrad.addColorStop(1, '#b5a288');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // 绘制两侧断壁残垣与哨塔
+      for (const r of ruins) {
+        const b = getRoadBounds(r.y);
+        const s = b.scale;
+        const x = r.side < 0 ? b.left - 35 * s - r.w * s : b.right + 35 * s;
+        ctx.save();
+        ctx.fillStyle = '#9e9488';
+        ctx.fillRect(x, r.y - r.h * s, r.w * s, r.h * s);
+        ctx.fillStyle = '#756c63';
+        ctx.fillRect(x + 6 * s, r.y - (r.h - 10) * s, 10 * s, 14 * s);
+        if (r.tower) {
+          // 简易瞭望塔
+          ctx.strokeStyle = '#4e463e';
+          ctx.lineWidth = 2 * s;
+          ctx.strokeRect(x + 4 * s, r.y - (r.h + 28) * s, (r.w - 8) * s, 28 * s);
+        }
+        ctx.restore();
+      }
+
+      const topB = getRoadBounds(0);
+      const botB = getRoadBounds(H);
+
+      // 桥梁外侧水泥护栏阴影与厚度
+      ctx.fillStyle = '#7c7670';
+      ctx.beginPath();
+      ctx.moveTo(topB.left - 14, 0);
+      ctx.lineTo(topB.right + 14, 0);
+      ctx.lineTo(botB.right + 26, H);
+      ctx.lineTo(botB.left - 26, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 桥面主路灰色路面
+      const roadGrad = ctx.createLinearGradient(0, 0, 0, H);
+      roadGrad.addColorStop(0, '#b5b2ae');
+      roadGrad.addColorStop(1, '#c8c4be');
+      ctx.fillStyle = roadGrad;
+      ctx.beginPath();
+      ctx.moveTo(topB.left, 0);
+      ctx.lineTo(topB.right, 0);
+      ctx.lineTo(botB.right, H);
+      ctx.lineTo(botB.left, H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 中间红色敌军冲锋跑道（还原图中醒目的中央红毯大道）
+      ctx.fillStyle = 'rgba(205, 42, 42, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(laneToScreenX(-0.38, 0), 0);
+      ctx.lineTo(laneToScreenX(0.38, 0), 0);
+      ctx.lineTo(laneToScreenX(0.38, H), H);
+      ctx.lineTo(laneToScreenX(-0.38, H), H);
+      ctx.closePath();
+      ctx.fill();
+
+      // 车道分隔线动画
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 2;
+      for (let y = (roadOffset % 80) - 80; y < H; y += 80) {
+        const y1 = Math.max(0, y);
+        const y2 = Math.min(H, y + 42);
+        if (y2 > y1) {
+          ctx.beginPath();
+          ctx.moveTo(laneToScreenX(-0.40, y1), y1);
+          ctx.lineTo(laneToScreenX(-0.40, y2), y2);
+          ctx.moveTo(laneToScreenX(0.40, y1), y1);
+          ctx.lineTo(laneToScreenX(0.40, y2), y2);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // 绘制单个 +1 / +99 增援牌（还原原图立体斜牌造型）
+    function drawGate(g, isYellow) {
+      if (g.collected || g.y < -60 || g.y > H + 40) return;
+      const b = getRoadBounds(g.y);
+      const s = b.scale;
+      const x = laneToScreenX(g.laneX, g.y);
+      const w = (isYellow ? 92 : 84) * s;
+      const h = (isYellow ? 50 : 44) * s;
+
+      ctx.save();
+      ctx.translate(x, g.y);
+      // 还原图中略微朝向路中央倾斜的透视感
+      ctx.rotate(isYellow ? 0.08 : -0.08);
+
+      // 底部阴影
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(-w * 0.5 + 3, 4 * s, w, 8 * s);
+
+      // 牌子主体与亮边
+      ctx.fillStyle = isYellow ? '#ffdd00' : '#0088ff';
+      ctx.strokeStyle = isYellow ? '#fff380' : '#66ccff';
+      ctx.lineWidth = 3 * s;
+
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, -h, w, h, 5 * s);
+      ctx.fill();
+      ctx.stroke();
+
+      // 顶部横梁高光（还原原图横杆）
+      ctx.fillStyle = isYellow ? '#fff6a0' : '#7ad4ff';
+      ctx.fillRect(-w * 0.54, -h - 3 * s, w * 1.08, 6 * s);
+
+      // 文字 (+1 / +99)
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `900 ${Math.round(26 * s)}px "Arial Black", "Microsoft YaHei", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 4.5 * s;
+      ctx.strokeStyle = '#101824';
+      const label = `+${g.val}`;
+      ctx.strokeText(label, 0, -h * 0.48);
+      ctx.fillText(label, 0, -h * 0.48);
+
+      ctx.restore();
+    }
+
+    // 绘制黑黄警示条纹装甲铁闸门（还原图中 243 铁门）
+    function drawArmorDoor(door) {
+      if (door.y < -80 || door.y > H + 60) return;
+      if (door.openProgress >= 1) return;
+
+      const b = getRoadBounds(door.y);
+      const s = b.scale;
+      const x = laneToScreenX(door.laneX, door.y);
+      const w = door.widthLane * b.width;
+      const h = 58 * s;
+
+      ctx.save();
+      ctx.translate(x, door.y);
+      if (door.openProgress > 0) {
+        ctx.globalAlpha = 1 - door.openProgress;
+        ctx.scale(1, 1 - door.openProgress * 0.5);
+      }
+
+      // 侧面折角翼板（还原图中八字形金属折门）
+      ctx.fillStyle = '#4a4e54';
+      ctx.strokeStyle = '#1e2024';
+      ctx.lineWidth = 2 * s;
+      const wingW = w * 0.38;
+      ctx.beginPath();
+      if (door.side === 'right') {
+        ctx.moveTo(-w * 0.5, -h);
+        ctx.lineTo(-w * 0.5 - wingW, -h - 18 * s);
+        ctx.lineTo(-w * 0.5 - wingW, -18 * s);
+        ctx.lineTo(-w * 0.5, 0);
+      } else {
+        ctx.moveTo(w * 0.5, -h);
+        ctx.lineTo(w * 0.5 + wingW, -h - 18 * s);
+        ctx.lineTo(w * 0.5 + wingW, -18 * s);
+        ctx.lineTo(w * 0.5, 0);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 正面深灰装甲板
+      ctx.fillStyle = '#565a62';
+      ctx.fillRect(-w * 0.5, -h, w, h);
+      ctx.strokeRect(-w * 0.5, -h, w, h);
+
+      // 上下黑黄警戒斜条纹
+      const stripeH = 8 * s;
+      ctx.fillStyle = '#222';
+      ctx.fillRect(-w * 0.5, -h, w, stripeH);
+      ctx.fillRect(-w * 0.5, -stripeH, w, stripeH);
+
+      ctx.fillStyle = '#f5c400';
+      const stripeCount = 8;
+      const step = w / stripeCount;
+      for (let i = 0; i < stripeCount; i += 2) {
+        ctx.fillRect(-w * 0.5 + i * step, -h, step * 0.6, stripeH);
+        ctx.fillRect(-w * 0.5 + i * step, -stripeH, step * 0.6, stripeH);
+      }
+
+      // 门上的剩余耐久数字（例如 243）
+      const hpText = Math.ceil(door.hp).toString();
+      ctx.font = `900 ${Math.round(28 * s)}px "Arial Black", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5 * s;
+      ctx.strokeStyle = '#111';
+      ctx.strokeText(hpText, 0, -h * 0.5);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(hpText, 0, -h * 0.5);
+
+      ctx.restore();
+    }
+
+    // 绘制中央红色敌军狂潮与巨型黄发壮汉 Boss
+    function drawEnemies() {
+      // 按 Y 从远到近排序绘制，保证正确遮挡
+      redEnemies.sort((a, b) => a.y - b.y);
+
+      for (const e of redEnemies) {
+        if (e.y < -25 || e.y > H + 25) continue;
+        const b = getRoadBounds(e.y);
+        const s = b.scale;
+        const x = laneToScreenX(e.laneX, e.y);
+        const bounce = Math.abs(Math.sin(gameTime * 11 + e.phase)) * 3 * s;
+
+        // 脚底阴影
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.beginPath();
+        ctx.ellipse(x, e.y + 3 * s, 7 * s, 3.5 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 红色士兵身体
+        ctx.fillStyle = '#b81d24';
+        ctx.beginPath();
+        ctx.arc(x, e.y - 4 * s - bounce, 7.5 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 红色士兵立体光泽头盔
+        const headGrad = ctx.createRadialGradient(
+          x - 2.5 * s, e.y - 12 * s - bounce, 1 * s,
+          x, e.y - 10 * s - bounce, 7.5 * s
+        );
+        headGrad.addColorStop(0, '#ff7b7b');
+        headGrad.addColorStop(0.45, '#e62229');
+        headGrad.addColorStop(1, '#8c0d12');
+        ctx.fillStyle = headGrad;
+        ctx.beginPath();
+        ctx.arc(x, e.y - 10 * s - bounce, 6.8 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 绘制巨型 Boss（还原图中红夹克黄发肌肉壮汉）
+      if (boss && boss.alive && boss.y > -120) {
+        const b = getRoadBounds(boss.y);
+        const s = b.scale;
+        const x = laneToScreenX(boss.laneX, boss.y);
+        const walkSwing = Math.sin(gameTime * 7) * 4 * s;
+
+        ctx.save();
+        ctx.translate(x, boss.y);
+
+        // 阴影
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        ctx.beginPath();
+        ctx.ellipse(0, 8 * s, 44 * s, 16 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 壮硕双臂（肤色）
+        ctx.fillStyle = boss.hitFlash > 0 ? '#ffffff' : '#e6a376';
+        ctx.beginPath();
+        ctx.ellipse(-36 * s, -22 * s + walkSwing, 14 * s, 22 * s, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(36 * s, -22 * s - walkSwing, 14 * s, 22 * s, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 红色夹克肌肉躯干与白背心内衬
+        ctx.fillStyle = boss.hitFlash > 0 ? '#ffaaaa' : '#d62828';
+        ctx.beginPath();
+        ctx.roundRect(-34 * s, -54 * s, 68 * s, 50 * s, 18 * s);
+        ctx.fill();
+
+        ctx.fillStyle = '#f2e9e4';
+        ctx.beginPath();
+        ctx.moveTo(-12 * s, -52 * s);
+        ctx.lineTo(12 * s, -52 * s);
+        ctx.lineTo(7 * s, -8 * s);
+        ctx.lineTo(-7 * s, -8 * s);
+        ctx.closePath();
+        ctx.fill();
+
+        // 头部与金色飞机头（还原原图黄发壮汉造型）
+        ctx.fillStyle = '#ebb088';
+        ctx.beginPath();
+        ctx.arc(0, -58 * s, 14 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 金黄色高耸发型
+        ctx.fillStyle = '#ffcc00';
+        ctx.beginPath();
+        ctx.ellipse(0, -70 * s, 11 * s, 8 * s, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Boss 血条与数值
+        const barW = 90 * s;
+        const barH = 10 * s;
+        ctx.fillStyle = 'rgba(0,0,0,0.7)';
+        ctx.fillRect(-barW * 0.5, -92 * s, barW, barH);
+        ctx.fillStyle = '#ff2a2a';
+        ctx.fillRect(-barW * 0.5 + 2, -92 * s + 2, (barW - 4) * (boss.hp / boss.maxHp), barH - 4);
+
+        ctx.font = `900 ${Math.round(15 * s)}px sans-serif`;
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'center';
+        ctx.fillText(`BOSS ${Math.ceil(boss.hp)}`, 0, -98 * s);
+
+        ctx.restore();
+      }
+    }
+
+    // 绘制下方蓝军钢盔小队（数量随火力动态扩充，形成原图中的蓝色圆阵！）
+    function drawPlayerSquad() {
+      const centerX = laneToScreenX(playerLaneX, playerY);
+      const b = getRoadBounds(playerY);
+      const s = b.scale;
+
+      // 最多绘制 65 名可见小蓝人组成的密集圆阵，既还原原图百人团簇感又保证高帧率
+      const visibleSoldiers = Math.min(firepower, 65);
+      const positions = [];
+
+      // 螺旋圆阵排布算法（Fermat spiral）
+      for (let i = 0; i < visibleSoldiers; i++) {
+        if (i === 0) {
+          positions.push({ dx: 0, dy: 0 });
+        } else {
+          const angle = i * 2.39996; // 黄金角
+          const r = 8.5 * Math.sqrt(i) * s;
+          positions.push({
+            dx: Math.cos(angle) * r,
+            dy: Math.sin(angle) * r * 0.72
+          });
+        }
+      }
+
+      // 按 dy 从上到下排序，确保前排遮挡后排立体感
+      positions.sort((a, c) => a.dy - c.dy);
+
+      for (let i = 0; i < positions.length; i++) {
+        const p = positions[i];
+        const sx = centerX + p.dx;
+        const sy = playerY + p.dy;
+        const bob = Math.abs(Math.sin(gameTime * 14 + i)) * 2.5;
+
+        // 士兵脚下阴影
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 7, 7, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 深色作战服躯干与步枪枪口
+        ctx.fillStyle = '#252830';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 6.5, 5.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 枪口火光点缀
+        if (shootTimer > 0.11) {
+          ctx.fillStyle = '#ffea44';
+          ctx.beginPath();
+          ctx.arc(sx + 3, sy - 11, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 标志性圆顶亮蓝钢盔（还原图中反光蓝头盔）
+        const helmetGrad = ctx.createRadialGradient(
+          sx - 2.5, sy - 6 - bob, 1.2,
+          sx, sy - 4 - bob, 8.2
+        );
+        helmetGrad.addColorStop(0, '#9be4ff');
+        helmetGrad.addColorStop(0.45, '#1d8ef0');
+        helmetGrad.addColorStop(1, '#0a3e7a');
+        ctx.fillStyle = helmetGrad;
+        ctx.beginPath();
+        ctx.arc(sx, sy - 4 - bob, 7.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 小队头顶实时火力徽章
+      ctx.save();
+      ctx.font = '900 18px "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(0, 28, 68, 0.85)';
+      ctx.strokeStyle = '#5ce1ff';
+      ctx.lineWidth = 2;
+      const badgeW = 68;
+      const badgeH = 26;
+      const badgeY = playerY + 34;
+      ctx.beginPath();
+      ctx.roundRect(centerX - badgeW * 0.5, badgeY, badgeW, badgeH, 13);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`⚡${firepower}`, centerX, badgeY + 19);
+      ctx.restore();
+    }
+
+    // 绘制密集金色拖尾子弹束（还原图中金黄色弹幕雨）
+    function drawBullets() {
+      for (const b of bullets) {
+        const grad = ctx.createLinearGradient(b.x, b.y, b.x - b.vx * 0.04, b.y + 28);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.3, '#ffea38');
+        grad.addColorStop(1, 'rgba(255, 140, 0, 0)');
+
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x - b.vx * 0.03, b.y + 26);
+        ctx.stroke();
+      }
+    }
+
+    function drawEffects() {
+      for (const p of particles) {
+        ctx.fillStyle = p.color;
+        ctx.globalAlpha = Math.max(0, p.life * 2);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      for (const ft of floatingTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ft.life);
+        ctx.font = `900 ${ft.size}px "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#000';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+    }
+
+    let lastTime = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      update(dt);
+
+      ctx.clearRect(0, 0, W, H);
+      drawEnvironment();
+
+      // 远到近绘制两侧增援牌
+      for (let i = blueGates.length - 1; i >= 0; i--) drawGate(blueGates[i], false);
+      for (let i = yellowGates.length - 1; i >= 0; i--) drawGate(yellowGates[i], true);
+
+      drawEnemies();
+
+      for (const door of armorDoors) drawArmorDoor(door);
+
+      drawBullets();
+      drawPlayerSquad();
+      drawEffects();
+
+      requestAnimationFrame(loop);
+    }
+
+    initGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
